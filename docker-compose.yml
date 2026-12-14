@@ -1,0 +1,137 @@
+name: project-uas-analisis-big-data
+
+services:
+  namenode:
+    container_name: project-uas-analisis-big-data-namenode
+    image: apache/hadoop:3.4.2
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    env_file:
+      - ./config
+    environment:
+      ENSURE_NAMENODE_DIR: /data/hdfs/name
+      HADOOP_HEAPSIZE_MAX: "512"
+    volumes:
+      - namenode-data:/data
+    ports:
+      - "9870:9870"
+    restart: unless-stopped
+
+  datanode:
+    container_name: project-uas-analisis-big-data-datanode
+    image: apache/hadoop:3.4.2
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    env_file:
+      - ./config
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512"
+    volumes:
+      - datanode-data:/data
+    depends_on:
+      - namenode
+    restart: unless-stopped
+
+  resourcemanager:
+    container_name: project-uas-analisis-big-data-resourcemanager
+    image: apache/hadoop:3.4.2
+    hostname: resourcemanager
+    command: ["yarn", "resourcemanager"]
+    env_file:
+      - ./config
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512"
+      YARN_RESOURCEMANAGER_HEAPSIZE: "512"
+    ports:
+      - "8088:8088"
+    restart: unless-stopped
+
+  nodemanager:
+    container_name: project-uas-analisis-big-data-nodemanager
+    image: apache/hadoop:3.4.2
+    hostname: nodemanager
+    command: ["yarn", "nodemanager"]
+    env_file:
+      - ./config
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512"
+      YARN_NODEMANAGER_HEAPSIZE: "512"
+    depends_on:
+      - resourcemanager
+      - datanode
+    restart: unless-stopped
+
+  spark-master:
+    container_name: project-uas-analisis-big-data-spark-master
+    build:
+      context: .
+      dockerfile: spark/Dockerfile
+    hostname: spark-master
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - /opt/spark/sbin/start-master.sh --host spark-master --port 7077 --webui-port 8080 && exec tail -f /dev/null
+    environment:
+      SPARK_MASTER_HOST: spark-master
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  spark-worker:
+    container_name: project-uas-analisis-big-data-spark-worker
+    build:
+      context: .
+      dockerfile: spark/Dockerfile
+    hostname: spark-worker
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - /opt/spark/sbin/start-worker.sh spark://spark-master:7077 --cores 2 --memory 2g && exec tail -f /dev/null
+    depends_on:
+      - spark-master
+    restart: unless-stopped
+
+  kafka:
+    container_name: project-uas-analisis-big-data-kafka
+    image: apache/kafka:3.9.1
+    hostname: kafka
+    profiles:
+      - streaming
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx768m"
+    mem_limit: 1536m
+    restart: unless-stopped
+
+  cassandra:
+    container_name: project-uas-analisis-big-data-cassandra
+    image: cassandra:5.0
+    hostname: cassandra
+    profiles:
+      - streaming
+    ports:
+      - "9042:9042"
+    environment:
+      MAX_HEAP_SIZE: 1G
+      HEAP_NEWSIZE: 200M
+      CASSANDRA_CLUSTER_NAME: uas-cluster
+    mem_limit: 2g
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    restart: unless-stopped
+
+volumes:
+  namenode-data:
+    name: proyek-uas_namenode-data
+  datanode-data:
+    name: proyek-uas_datanode-data
+  cassandra-data:
